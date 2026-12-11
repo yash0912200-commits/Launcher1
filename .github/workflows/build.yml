@@ -1,0 +1,389 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Create project files
+        run: |
+          mkdir -p app/src/main/res/values app/src/main/java/com/ios27/launcher
+          cat > settings.gradle.kts <<'EOF_0'
+          pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "iOS27Launcher"
+          include(":app")
+          EOF_0
+          cat > build.gradle.kts <<'EOF_1'
+          plugins {
+              id("com.android.application") version "8.7.3" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+              id("org.jetbrains.kotlin.plugin.compose") version "2.0.21" apply false
+          }
+          EOF_1
+          cat > gradle.properties <<'EOF_2'
+          org.gradle.jvmargs=-Xmx2g
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF_2
+          cat > app/build.gradle.kts <<'EOF_3'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+              id("org.jetbrains.kotlin.plugin.compose")
+          }
+          android {
+              namespace = "com.ios27.launcher"
+              compileSdk = 35
+              defaultConfig {
+                  applicationId = "com.ios27.launcher"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+              buildFeatures { compose = true }
+          }
+          dependencies {
+              implementation(platform("androidx.compose:compose-bom:2024.10.01"))
+              implementation("androidx.activity:activity-compose:1.9.3")
+              implementation("androidx.compose.ui:ui")
+              implementation("androidx.compose.foundation:foundation")
+              implementation("androidx.compose.material3:material3")
+              implementation("androidx.core:core-ktx:1.15.0")
+          }
+          EOF_3
+          cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.MAIN" />
+                      <category android:name="android.intent.category.LAUNCHER" />
+                  </intent>
+              </queries>
+              <application
+                  android:label="iOS 27 Launcher"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@style/Theme.Launcher">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTask"
+                      android:stateNotNeeded="true"
+                      android:resizeableActivity="false"
+                      android:screenOrientation="portrait">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.HOME" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF_4
+          cat > app/src/main/res/values/themes.xml <<'EOF_5'
+          <resources>
+              <style name="Theme.Launcher" parent="@android:style/Theme.Material.Wallpaper.NoTitleBar">
+                  <item name="android:windowIsTranslucent">true</item>
+                  <item name="android:windowShowWallpaper">true</item>
+                  <item name="android:windowBackground">@android:color/transparent</item>
+                  <item name="android:navigationBarColor">@android:color/transparent</item>
+                  <item name="android:statusBarColor">@android:color/transparent</item>
+              </style>
+          </resources>
+          EOF_5
+          cat > app/src/main/java/com/ios27/launcher/MainActivity.kt <<'EOF_6'
+          package com.ios27.launcher
+
+          import android.content.Context
+          import android.content.Intent
+          import android.hardware.camera2.CameraManager
+          import android.media.AudioManager
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.MediaStore
+          import android.provider.Settings
+          import android.view.KeyEvent
+          import android.view.WindowManager
+          import androidx.activity.ComponentActivity
+          import androidx.activity.compose.BackHandler
+          import androidx.activity.compose.setContent
+          import androidx.activity.enableEdgeToEdge
+          import androidx.compose.animation.*
+          import androidx.compose.foundation.*
+          import androidx.compose.foundation.gestures.detectTapGestures
+          import androidx.compose.foundation.gestures.detectVerticalDragGestures
+          import androidx.compose.foundation.layout.*
+          import androidx.compose.foundation.lazy.LazyColumn
+          import androidx.compose.foundation.lazy.items
+          import androidx.compose.foundation.pager.HorizontalPager
+          import androidx.compose.foundation.pager.rememberPagerState
+          import androidx.compose.foundation.shape.CircleShape
+          import androidx.compose.foundation.shape.RoundedCornerShape
+          import androidx.compose.material3.*
+          import androidx.compose.runtime.*
+          import androidx.compose.ui.Alignment
+          import androidx.compose.ui.Modifier
+          import androidx.compose.ui.draw.clip
+          import androidx.compose.ui.graphics.*
+          import androidx.compose.ui.input.pointer.pointerInput
+          import androidx.compose.ui.layout.onSizeChanged
+          import androidx.compose.ui.platform.LocalContext
+          import androidx.compose.ui.text.font.FontWeight
+          import androidx.compose.ui.text.style.TextOverflow
+          import androidx.compose.ui.unit.dp
+          import androidx.compose.ui.unit.sp
+          import androidx.core.graphics.drawable.toBitmap
+          import kotlinx.coroutines.*
+          import java.time.LocalDateTime
+          import java.time.format.DateTimeFormatter
+          import kotlin.math.roundToInt
+
+          class MainActivity : ComponentActivity() {
+              val volTick = mutableIntStateOf(0)
+              val homeTick = mutableIntStateOf(0)
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  enableEdgeToEdge()
+                  setContent { Launcher(this@MainActivity) }
+              }
+
+              // Volume keys: adjust silently (no system panel) and show our own HUD style
+              override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+                  if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                      val am = getSystemService(AudioManager::class.java)
+                      am.adjustStreamVolume(
+                          AudioManager.STREAM_MUSIC,
+                          if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER,
+                          0
+                      )
+                      volTick.intValue++
+                      return true
+                  }
+                  return super.onKeyDown(keyCode, event)
+              }
+
+              override fun onNewIntent(intent: Intent) {
+                  super.onNewIntent(intent)
+                  if (intent.action == Intent.ACTION_MAIN) homeTick.intValue++
+              }
+
+              fun setBlur(radius: Int) {
+                  if (Build.VERSION.SDK_INT >= 31) {
+                      window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
+                      window.attributes = window.attributes.also { it.blurBehindRadius = radius }
+                  }
+              }
+
+              fun setBrightness(v: Float) {
+                  window.attributes = window.attributes.also { it.screenBrightness = v.coerceIn(0.02f, 1f) }
+              }
+          }
+
+          data class App(val label: String, val intent: Intent, val icon: ImageBitmap)
+
+          fun loadApps(ctx: Context): List<App> {
+              val pm = ctx.packageManager
+              val q = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+              return pm.queryIntentActivities(q, 0)
+                  .filter { it.activityInfo.packageName != ctx.packageName }
+                  .mapNotNull { ri ->
+                      val i = pm.getLaunchIntentForPackage(ri.activityInfo.packageName) ?: return@mapNotNull null
+                      App(ri.loadLabel(pm).toString(), i, ri.loadIcon(pm).toBitmap(160, 160).asImageBitmap())
+                  }
+                  .sortedBy { it.label.lowercase() }
+          }
+
+          // Liquid Glass look: translucent tint + specular edge highlight
+          fun Modifier.glass(shape: Shape, a: Float = .16f): Modifier = this
+              .clip(shape)
+              .background(Color.Black.copy(alpha = .10f))
+              .background(Brush.linearGradient(listOf(Color.White.copy(alpha = a + .10f), Color.White.copy(alpha = a * .5f))))
+              .border(
+                  1.dp,
+                  Brush.linearGradient(listOf(Color.White.copy(alpha = .75f), Color.White.copy(alpha = .08f), Color.White.copy(alpha = .4f))),
+                  shape
+              )
+
+          @Composable
+          fun Launcher(act: MainActivity) {
+              val ctx = LocalContext.current
+              val prefs = remember { ctx.getSharedPreferences("ios27", Context.MODE_PRIVATE) }
+              val am = remember { ctx.getSystemService(AudioManager::class.java) }
+              val maxVol = remember { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+              var apps by remember { mutableStateOf(emptyList<App>()) }
+              var cc by remember { mutableStateOf(false) }
+              var style by remember { mutableStateOf(prefs.getString("hud", "pill") ?: "pill") }
+              var vol by remember { mutableFloatStateOf(am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol) }
+              var bri by remember { mutableFloatStateOf(.7f) }
+              var hudVisible by remember { mutableStateOf(false) }
+              var sliderTick by remember { mutableIntStateOf(0) }
+
+              LaunchedEffect(Unit) { apps = withContext(Dispatchers.IO) { loadApps(ctx) } }
+              LaunchedEffect(act.volTick.intValue, sliderTick) {
+                  if (act.volTick.intValue + sliderTick > 0) {
+                      vol = am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / maxVol
+                      hudVisible = true
+                      delay(1500)
+                      hudVisible = false
+                  }
+              }
+              LaunchedEffect(cc) { act.setBlur(if (cc) 90 else 0) }
+              BackHandler(cc) { cc = false }
+
+              val want = listOf("phone", "messag", "chrome", "camera")
+              val picked = want.mapNotNull { w -> apps.firstOrNull { it.label.contains(w, true) } }.distinct()
+              val dock = if (picked.size < 4) picked + apps.filter { it !in picked }.take(4 - picked.size) else picked
+              val rest = apps.filter { it !in dock }
+              val pages = ((rest.size + 15) / 16).coerceAtLeast(1) + 1
+              val pager = rememberPagerState(pageCount = { pages })
+              LaunchedEffect(act.homeTick.intValue) {
+                  if (act.homeTick.intValue > 0) { cc = false; pager.animateScrollToPage(0) }
+              }
+
+              Box(
+                  Modifier
+                      .fillMaxSize()
+                      .background(Brush.verticalGradient(listOf(Color.Black.copy(alpha = .25f), Color.Black.copy(alpha = .08f), Color.Black.copy(alpha = .45f))))
+                      .pointerInput(Unit) {
+                          var d = 0f
+                          detectVerticalDragGestures(
+                              onDragStart = { d = 0f },
+                              onDragEnd = { if (d > 140f) cc = true else if (d < -140f) cc = false },
+                              onVerticalDrag = { _, dy -> d += dy }
+                          )
+                      }
+              ) {
+                  Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                      HorizontalPager(pager, Modifier.weight(1f)) { p ->
+                          if (p == pages - 1) Library(apps, ctx)
+                          else Column(Modifier.fillMaxSize().padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                              if (p == 0) { ClockWidget(); Spacer(Modifier.height(24.dp)) }
+                              rest.drop(p * 16).take(16).chunked(4).forEach { row ->
+                                  Row(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+                                      row.forEach { Box(Modifier.weight(1f), Alignment.Center) { AppIcon(it, ctx) } }
+                                      repeat(4 - row.size) { Spacer(Modifier.weight(1f)) }
+                                  }
+                              }
+                          }
+                      }
+                      Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), Arrangement.Center) {
+                          repeat(pages) { i ->
+                              Box(Modifier.padding(3.dp).size(7.dp).clip(CircleShape)
+                                  .background(Color.White.copy(alpha = if (i == pager.currentPage) 1f else .4f)))
+                          }
+                      }
+                      Row(
+                          Modifier.padding(horizontal = 14.dp).padding(bottom = 8.dp).fillMaxWidth().height(90.dp)
+                              .glass(RoundedCornerShape(36.dp), .2f),
+                          Arrangement.SpaceEvenly, Alignment.CenterVertically
+                      ) { dock.forEach { AppIcon(it, ctx, false) } }
+                  }
+
+                  AnimatedVisibility(cc, enter = slideInVertically { -it } + fadeIn(), exit = slideOutVertically { -it } + fadeOut()) {
+                      ControlCenter(
+                          vol, bri, style,
+                          onVol = { v ->
+                              val c = v.coerceIn(0f, 1f)
+                              vol = c
+                              am.setStreamVolume(AudioManager.STREAM_MUSIC, (c * maxVol).roundToInt(), 0)
+                              sliderTick++
+                          },
+                          onBri = { v -> bri = v.coerceIn(0f, 1f); act.setBrightness(bri) },
+                          onStyle = { style = it; prefs.edit().putString("hud", it).apply(); sliderTick++ },
+                          onClose = { cc = false }
+                      )
+                  }
+                  Hud(style, vol, hudVisible)
+              }
+          }
+
+          @Composable
+          fun AppIcon(a: App, ctx: Context, label: Boolean = true) {
+              Column(
+                  Modifier.width(76.dp).clickable(indication = null, interactionSource = remember { MutableInteractionSource() }) {
+                      runCatching { ctx.startActivity(a.intent) }
+                  },
+                  horizontalAlignment = Alignment.CenterHorizontally
+              ) {
+                  Image(a.icon, a.label, Modifier.size(58.dp).clip(RoundedCornerShape(15.dp)))
+                  if (label) Text(a.label, color = Color.White, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+              }
+          }
+
+          @Composable
+          fun ClockWidget() {
+              var now by remember { mutableStateOf(LocalDateTime.now()) }
+              LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay((60 - now.second) * 1000L) } }
+              Column(Modifier.fillMaxWidth().glass(RoundedCornerShape(30.dp)).padding(18.dp)) {
+                  Text(now.format(DateTimeFormatter.ofPattern("EEEE, MMM d")), color = Color.White.copy(alpha = .85f), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                  Text(now.format(DateTimeFormatter.ofPattern("h:mm")), color = Color.White, fontSize = 60.sp, fontWeight = FontWeight.Light)
+              }
+          }
+
+          @Composable
+          fun Library(apps: List<App>, ctx: Context) {
+              var q by remember { mutableStateOf("") }
+              Column(Modifier.fillMaxSize().padding(16.dp)) {
+                  TextField(
+                      q, { q = it }, Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)),
+                      placeholder = { Text("App Library", color = Color.White.copy(alpha = .7f)) }, singleLine = true,
+                      colors = TextFieldDefaults.colors(
+                          focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent,
+                          focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
+                          focusedTextColor = Color.White, unfocusedTextColor = Color.White, cursorColor = Color.White
+                      )
+                  )
+                  Spacer(Modifier.height(12.dp))
+                  LazyColumn {
+                      items(apps.filter { it.label.contains(q, true) }) { a ->
+                          Row(Modifier.fillMaxWidth().clickable { runCatching { ctx.startActivity(a.intent) } }.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                              Image(a.icon, a.label, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)))
+                              Spacer(Modifier.width(14.dp))
+                              Text(a.label, color = Color.White, fontSize = 16.sp)
+                          }
+                      }
+                  }
+              }
+          }
+
+          // ---------- Control Center ----------
+          @Composable
+          fun ControlCenter(
+              vol: Float, bri: Float, style: String,
+              onVol: (Float) -> Unit, onBri: (Float) -> Unit, onStyle: (String) -> Unit, onClose: () -> Unit
+          ) {
+              val ctx = LocalContext.current
+              val am = remember { ctx.getSystemService(AudioManager::class.java) }
+              val cam = remember { ctx.getSystemService(CameraManager::class.java) }
+              var torch by remember { mutableStateOf(false) }
+              fun go(a: String) { runCatching { ctx.startActivity(Intent(a).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
+              fun media(k: Int) {
+                  am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, k))
+                  am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, k))
+              }
+              val r30 = RoundedCornerShape(30.dp)
+              Column(
+                  Modifier.fillMaxSize().background(Color.Black.copy(alpha = .35f))
+                      .pointerInput(Unit) { detectTapGestures { onClose() } }
+                      .statusBarsPa
